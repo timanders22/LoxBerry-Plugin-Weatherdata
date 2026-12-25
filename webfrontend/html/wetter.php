@@ -4,6 +4,8 @@
  * Adresse: wetter.php?mode=auto|light|dark&lang=de|en&theme=<Design>&iconset=<Symbole>. Unbekannte Werte fallen still auf die Vorgabe.
  * Der Kachelwert bleibt unter wd.php?kachel=1.
  */
+require_once __DIR__ . '/eingaben.php';
+eingaben_pruefen();
 ini_set('display_errors', '0');
 require_once __DIR__ . '/wd_lib.php';
 date_default_timezone_set('Europe/Berlin');

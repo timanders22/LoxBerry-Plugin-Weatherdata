@@ -3,6 +3,9 @@
  * Weatherdata - Oberflaeche. Reiter: Einstellungen | Werte | Quellen | Warnungen | MQTT | Einbindung in Loxone | Wetterseite | Emulator | Test | Logdateien.
  * Alle Variablen tragen wf_: LBWeb::lbheader() setzt Globale des SDK. Handler stehen vor lbheader().
  */
+require_once __DIR__ . '/eingaben.php';
+eingaben_pruefen(array('tts_ziel_art' => 1, 'tts_ziel_ein' => 1, 'tts_ziel_laut' => 1, 'tts_ziel_loeschen' => 1,
+    'tts_ziel_sprache' => 1, 'tts_ziel_wo' => 1));
 error_reporting(E_ALL & ~E_DEPRECATED & ~E_NOTICE);
 ini_set('display_errors', '0');
 // Die Lage entscheidet der eigene Ablageort, nicht die Reihenfolge der Versuche: Aus einem Archiv griffe der erste Kandidat drei Ebenen ueber das Archiv.
@@ -31,7 +34,7 @@ if ($wf_wache !== '') {
     if ($wf_m !== null) { $_POST['activetab'] = $wf_m; }
     $wf_err = $wf_wache;
 }
-$wf_muster = '/^tab-(settings|werte|quellen|warnungen|mqtt|loxone|wetterseite|emulator|test|log)$/';
+$wf_muster = '/^tab-(settings|schaubild|werte|quellen|warnungen|mqtt|loxone|wetterseite|emulator|test|log)\z/';
 $wf_tab = preg_match($wf_muster, (string) (isset($_POST['activetab']) && is_string($_POST['activetab']) ? $_POST['activetab'] : '')) ? (string) $_POST['activetab'] : 'tab-settings';
 if (isset($_GET['form']) && is_string($_GET['form']) && preg_match($wf_muster, 'tab-' . preg_replace('/[^a-z]/', '', $_GET['form']))) { $wf_tab = 'tab-' . preg_replace('/[^a-z]/', '', $_GET['form']); }
 function wf_aktiv($id) { global $wf_tab; return $wf_tab === $id ? ' sm-active' : ''; }
@@ -45,6 +48,14 @@ function wf_einmal_lesen()
 
 $wf_cfg = wd_token_sichern();
 if (trim((string) $wf_cfg['aktionstoken']) === '') { $wf_hinweise[] = wd_t('WACHE.KEIN_TOKEN'); }
+
+$wf_sb = require __DIR__ . '/schaubild_linie.php';
+$wf_sb_felder = wd_fmt() . '<input data-role="none" type="hidden" name="activetab" value="tab-schaubild">';
+if ($wf_post && isset($_POST['action']) && $_POST['action'] === 'schaubild') {
+    list($wf_sb_ok, $wf_note) = schaubild_absenden($wf_sb, $_POST);
+    if (!$wf_sb_ok) { $wf_note_art = 'err'; }
+    $wf_tab = 'tab-schaubild';
+}
 
 // ---------- Vorlage: Download, vor jedem HTML ----------
 if ($wf_post && isset($_POST['vorlage'])) {
@@ -298,6 +309,7 @@ if ($wf_post) {
     }
     $wf_x2 = $wf_x2neu;
 } else {
+    schaubild_abruf($wf_sb, $wf_sb_felder);
     $wf_e = wf_einmal_lesen();
     if ($wf_e !== null) {
         $wf_saved = !empty($wf_e['saved']);
@@ -423,7 +435,14 @@ if ($wf_frame) { LBWeb::lbheader(plugin_kopftitel('Weatherdata', __DIR__), 'http
 
 .sm-h3 { color: #4f7d17; font-size: 1.0em; font-weight: 700; margin: 16px 0 2px; text-shadow: none !important; }
 .sm-knopfreihe { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 4px; align-items: stretch; }
-.sm-knopfreihe form { margin: 0; display: flex; }
+.sm-knopfreihe form { margin: 0; display: flex; flex-wrap: wrap; gap: 10px; max-width: 100%; }
+.sm-knopfreihe form > label, .sm-knopfreihe form > input { align-self: center; }
+@media (max-width: 640px) {
+    .sm-wrap .sm-knopfreihe .sm-btn, .sm-wrap a.sm-btn, .sm-wrap button.sm-btn { min-width: 0; max-width: 100%; box-sizing: border-box; white-space: normal; flex-shrink: 1; }
+    .sm-wrap select[data-role], .sm-wrap textarea[data-role], .sm-wrap input[data-role] { max-width: 100%; box-sizing: border-box; }
+    .sm-wrap label { white-space: normal; }
+    .sm-wrap code, .sm-wrap .sm-mono { overflow-wrap: anywhere; }
+}
 .sm-knopfreihe .sm-btn { flex: 0 0 auto; min-width: 250px; text-align: center;
     display: inline-flex; align-items: center; justify-content: center; line-height: 1.25; }
 .sm-legende { display: flex; flex-wrap: wrap; gap: 14px; margin: 10px 0 2px; font-size: 0.86em; color: #555; }
@@ -512,6 +531,7 @@ if ($wf_frame) { LBWeb::lbheader(plugin_kopftitel('Weatherdata', __DIR__), 'http
 
 <div class="sm-tabs">
     <a class="sm-tab<?= wf_aktiv('tab-settings') ?>" data-pane="tab-settings" href="index.php?form=settings"><?= wd_e(wd_t('REITER.EINSTELLUNGEN')) ?></a>
+    <a class="sm-tab<?= wf_aktiv('tab-schaubild') ?>" data-pane="tab-schaubild" href="index.php?form=schaubild"><?= wd_e(wd_t('SCHAUBILD.REITER')) ?></a>
     <a class="sm-tab<?= wf_aktiv('tab-werte') ?>" data-pane="tab-werte" href="index.php?form=werte"><?= wd_e(wd_t('REITER.WERTE')) ?></a>
     <a class="sm-tab<?= wf_aktiv('tab-quellen') ?>" data-pane="tab-quellen" href="index.php?form=quellen"><?= wd_e(wd_t('REITER.QUELLEN')) ?></a>
     <a class="sm-tab<?= wf_aktiv('tab-warnungen') ?>" data-pane="tab-warnungen" href="index.php?form=warnungen"><?= wd_e(wd_t('REITER.WARNUNGEN')) ?></a>
@@ -558,6 +578,12 @@ if ($wf_frame) { LBWeb::lbheader(plugin_kopftitel('Weatherdata', __DIR__), 'http
   <form action="index.php" method="post"><?= wd_fmt() ?><input data-role="none" type="hidden" name="activetab" value="tab-settings"><button data-role="none" class="sm-btn sm-b-lesen" type="submit" name="wd_sichern" value="1"><?= wd_e(wd_t('SICH.K_SICHERN')) ?></button></form>
   <form action="index.php" method="post" enctype="multipart/form-data"><?= wd_fmt() ?><input data-role="none" type="hidden" name="activetab" value="tab-settings"><input data-role="none" type="file" name="wd_sicherung" accept=".json"><?= sicherung_haken_zeile(wd_sicherung_beschreibung()) ?><button data-role="none" class="sm-btn sm-b-aktion" type="submit" name="wd_zurueck" value="1"><?= wd_e(wd_t('SICH.K_ZURUECK')) ?></button></form>
 </div>
+</div>
+
+<!-- Schaubild -->
+<div class="sm-pane<?= wf_aktiv('tab-schaubild') ?>" id="tab-schaubild">
+<h2><?= wd_e(wd_t('SCHAUBILD.REITER')) ?></h2>
+<?= schaubild_reiter_html($wf_sb, $wf_sb_felder) ?>
 </div>
 
 <!-- Werte -->
@@ -949,7 +975,7 @@ $wf_ws_q = '?mode=' . $wf_ws_v['mode'] . '&lang=' . wd_sprache() . '&theme=' . $
 <div class="sm-pane<?= wf_aktiv('tab-test') ?>" id="tab-test">
 <h2><?= wd_e(wd_t('REITER.TEST')) ?></h2>
 <div class="sm-legende"><span><i class="sm-punkt sm-b-aktion"></i> <?= wd_e(wd_t('LEGENDE.AKTION')) ?></span></div>
-<?php if ($wf_tab === 'tab-test') { $wf_z = wd_selbsttest(); $wf_g = 0; $wf_s = 0; $wf_o = 0; foreach ($wf_z as $wf_r) { if ($wf_r['ok'] === null) { $wf_o++; } elseif ($wf_r['ok']) { $wf_g++; } else { $wf_s++; } } ?>
+<?php if ($wf_tab === 'tab-test') { $wf_z = wd_selbsttest(); list($wf_sb_ok, $wf_sb_satz) = schaubild_pruefzeile($wf_sb); $wf_z[] = array('frage' => wd_t('SCHAUBILD.PRUEFUNG'), 'ok' => $wf_sb_ok, 'hinweis' => $wf_sb_satz); $wf_g = 0; $wf_s = 0; $wf_o = 0; foreach ($wf_z as $wf_r) { if ($wf_r['ok'] === null) { $wf_o++; } elseif ($wf_r['ok']) { $wf_g++; } else { $wf_s++; } } ?>
 <div class="sm-alert <?= $wf_s ? 'sm-warn' : 'sm-ok' ?>"><b><?= wd_e(sprintf(wd_t('PRUEF.BILANZ'), $wf_g, $wf_g + $wf_s, $wf_o)) ?></b></div>
 <table class="sm-tbl" style="width:100%;"><tr><th style="width:34px;"></th><th><?= wd_e(wd_t('PRUEF.FRAGE')) ?></th><th><?= wd_e(wd_t('PRUEF.BEFUND')) ?></th></tr>
 <?php foreach ($wf_z as $wf_r) { ?><tr><td style="text-align:center;font-weight:700;<?= $wf_r['ok'] === null ? 'color:#888;' : ($wf_r['ok'] ? 'color:#6dac20;' : 'color:#e0620d;') ?>"><?= $wf_r['ok'] === null ? '&ndash;' : ($wf_r['ok'] ? '&#10003;' : '&#10007;') ?></td><td><?= wd_e($wf_r['frage']) ?></td><td class="sm-small"><?= wd_e($wf_r['hinweis']) ?></td></tr><?php } ?>
@@ -1024,5 +1050,6 @@ $wf_ws_q = '?mode=' . $wf_ws_v['mode'] . '&lang=' . wd_sprache() . '&theme=' . $
     });
 })();
 </script>
+<script src="beschriftung.js?v=<?= (int) @filemtime(__DIR__ . '/beschriftung.js') ?>" defer></script>
 <?php
 if ($wf_frame) { LBWeb::lbfooter(); }

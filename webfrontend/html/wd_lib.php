@@ -24,6 +24,7 @@ require_once __DIR__ . '/wd_pv.php';
  * 12.11.2026 und 18.11.2026: "Ja, umbauen"). Liegt neben dieser Datei und schuetzt sich gegen doppeltes Laden; die
  * Beschreibung dieser Linie steht in wd_sicherung_beschreibung(). */
 require_once __DIR__ . '/sicherung.php';
+require_once __DIR__ . '/schaubild.php';
 require_once __DIR__ . '/haus_bereiche.php';     // gemeinsame Bereiche unter haus/ (seit 0.9.23, Regeln/07)
 
 if (!function_exists('lb_wurzel_ermitteln')) {
@@ -209,6 +210,7 @@ function wd_vorgaben()
     /* 0.9.19: die Vermerke, die diese Linie selbst in die Konfiguration schreibt (Regeln/05: was ein gemeinsames Modul
      * dort haelt, steht in den Vorgaben). Sie kommen nie aus einer Sicherung und gehen nie in eine
      * (wd_sicherung_vermerke()); fehlen und leer heissen wie bisher "nicht gesetzt". */
+    $v['schaubild'] = schaubild_vorgaben();
     $v['ansage_token_herkunft'] = array();
     $v['_haus_frueher'] = 0;
     $v['_pv_frueher'] = 0;
@@ -1044,6 +1046,7 @@ function wd_sicherung_beschreibung()
                      }),
     );
     $schluessel['meldung'] = meld_sicherung_knoten(wd_meld_anlaesse(), wd_meld_k());     // 0.9.23: fehlt -> behalten
+    $schluessel['schaubild'] = schaubild_sicherung_knoten(array('t' => 'wd_t'));
     foreach (array_merge(array('aktionstoken'), array_keys(wd_felder())) as $k) {
         $schluessel[$k] = array('wandeln' => function ($w) use ($k) {
             list(, $v) = wd_wert_pruefen($k, $w);

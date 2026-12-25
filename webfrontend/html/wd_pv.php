@@ -131,7 +131,7 @@ function wd_pv_lesen($roh)
     if (count($h['time']) < 24 || count($h['time']) !== count($h['global_tilted_irradiance'])) { return null; }
     $o = array(); $zahlen = 0;
     foreach ($h['time'] as $i => $t) {
-        if (!is_int($t) && !(is_string($t) && ctype_digit($t))) { return null; }     // timeformat=unixtime: ganze Sekunden
+        if (!is_int($t) && !(is_string($t) && preg_match('/^[0-9]+\z/', $t) === 1)) { return null; }     // timeformat=unixtime: ganze Sekunden
         $g = $h['global_tilted_irradiance'][$i] ?? null;
         $g = (is_int($g) || is_float($g)) && is_finite((float) $g) && $g >= 0 && $g <= 1500 ? (float) $g : null;
         $tl = $h['temperature_2m'][$i] ?? null;

@@ -4,6 +4,8 @@
  * Der unangemeldete Endpunkt legt nichts an: Ohne Konfiguration mit Token lehnt er ab.
  * Der Standort kommt in keiner Antwort vor.
  */
+require_once __DIR__ . '/eingaben.php';
+eingaben_pruefen();
 ini_set('display_errors', '0');
 require_once __DIR__ . '/wd_lib.php';
 date_default_timezone_set('Europe/Berlin');      // wie Minutenlauf und Oberflaeche: ?abruf=1 rechnet Ortszeiten (wttr.in)

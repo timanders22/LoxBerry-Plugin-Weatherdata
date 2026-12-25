@@ -133,7 +133,7 @@ function wd_ii_zahl($v)
 {
     if (!is_int($v) && !is_string($v)) { return 0; }
     $v = trim((string) $v);
-    return ctype_digit($v) ? (int) $v : 0;
+    return preg_match('/^[0-9]+\z/', $v) === 1 ? (int) $v : 0;
 }
 
 /** Gruppen einer Lage als Liste in Grossschrift. Eine CAP-Meldung darf mehrere tragen; ein Stand aus 0.9.0 traegt eine als Text. */

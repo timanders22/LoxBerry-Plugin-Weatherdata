@@ -5,6 +5,8 @@
  * Nimmt nur bekannte Zahlenfelder; PASSKEY, ID und PASSWORD werden nie gespeichert und nie protokolliert.
  * Gegen eine echte Station nicht gemessen: Ob sie den Token in der Adresse mitschickt, steht im Testplan.
  */
+require_once __DIR__ . '/eingaben.php';
+eingaben_pruefen();
 ini_set('display_errors', '0');
 require_once __DIR__ . '/wd_lib.php';
 header('Content-Type: text/plain; charset=utf-8');
