@@ -26,6 +26,7 @@ require_once __DIR__ . '/wd_pv.php';
 require_once __DIR__ . '/sicherung.php';
 require_once __DIR__ . '/schaubild.php';
 require_once __DIR__ . '/haus_bereiche.php';     // gemeinsame Bereiche unter haus/ (seit 0.9.23, Regeln/07)
+require_once __DIR__ . '/gesund.php';
 
 if (!function_exists('lb_wurzel_ermitteln')) {
     function lb_wurzel_ermitteln()
@@ -295,8 +296,17 @@ function wd_hat_inhalt($c)
     return is_array($c) && isset($c['aktionstoken']) && is_string($c['aktionstoken']) && trim($c['aktionstoken']) !== '';
 }
 
+/** Healthcheck: nichts heilen, anlegen oder protokollieren. */
+function wd_nur_lesen($an = null)
+{
+    static $ro = false;
+    if ($an !== null) { $ro = (bool) $an; }
+    return $ro;
+}
+
 function wd_selbstheilung()
 {
+    if (wd_nur_lesen()) { return false; }
     $p = wd_paths();
     if (wd_hat_inhalt(wd_inhalt_oder_null($p['config'])) || !wd_hat_inhalt(wd_inhalt_oder_null($p['backup']))) { return false; }
     if (!is_dir(dirname($p['config']))) { @mkdir(dirname($p['config']), 0775, true); }
@@ -381,7 +391,7 @@ function wd_json_leere_objekte($a, $o)
  * (bin/wd_takt.php) VOR wd_lauf(), also vor dem ersten Lesen der Konfiguration.
  *
  *  - nur mit LoxBerry-Wurzel und nicht waehrend einer Aktualisierung (Marke data/plugins/<ordner>.upgrade_laeuft,
- *    dieselbe Regel wie wd_gesundheit(): juenger als eine Stunde gilt; ist ihr Alter nicht feststellbar, gilt sie);
+ *    juenger als eine Stunde gilt; ist ihr Alter nicht feststellbar, gilt sie);
  *  - nur an einer Datei mit Merkwort: ein JSON-Objekt mit einem nicht leeren Aktionstoken in der Form, die
  *    wd_wert_pruefen() annimmt; eine fehlende, leere, kaputte oder tokenlose Datei ist Sache von wd_selbstheilung();
  *  - geschrieben werden die WERTE AUS DER DATEI plus die fehlenden Vorgaben, nicht das, was wd_config() daraus macht;
@@ -459,7 +469,7 @@ function wd_json_schreiben($pfad, $d, $modus = 0600)
 function wd_tmpdir($anlegen = true)
 {
     $t = wd_paths()['tmp'];
-    if (!$anlegen) {
+    if (!$anlegen || wd_nur_lesen()) {
         if (!is_dir($t)) { return $t; }
         $a = $t . '-' . (function_exists('posix_geteuid') ? (string) posix_geteuid() : 'eigen');
         return (!function_exists('posix_geteuid') || @fileowner($t) === posix_geteuid() || !is_dir($a)) ? $t : $a;
@@ -475,13 +485,14 @@ function wd_tmpdir($anlegen = true)
 function wd_datadir()
 {
     $d = wd_paths()['datadir'];
-    if (!is_dir($d)) { @mkdir($d, 0775, true); }
+    if (!is_dir($d) && !wd_nur_lesen()) { @mkdir($d, 0775, true); }
     return $d;
 }
 
 /** Protokoll. Der Standort kommt hier nie hinein: Koordinaten, Warnzelle und Schluessel werden je Zeile gestrichen. */
 function wd_log($t)
 {
+    if (wd_nur_lesen()) { return; }
     $p = wd_paths();
     $f = $p['log'];
     if (!is_dir(dirname($f))) { @mkdir(dirname($f), 0775, true); }
@@ -505,6 +516,7 @@ function wd_log_sauber($t)
 
 function wd_log_einmal($sl, $t)
 {
+    if (wd_nur_lesen()) { return; }
     $f = wd_tmpdir() . '/last_' . preg_replace('/[^a-z0-9_]/', '', $sl) . '.txt';
     if (is_file($f) && (string) @file_get_contents($f) === (string) $t) { return; }
     @file_put_contents($f, (string) $t);
@@ -790,57 +802,91 @@ function wd_gateway_fassung()
 }
 
 /**
- * Fuer bin/healthcheck: array(Status, Text). 3 Fehler, 4 Warnung, 5 in Ordnung, 6 Hinweis. Nur lesen, deshalb nicht wd_config():
- * die heilt aus der Zweitschrift. Die Texte nennen weder Standort noch Warnzelle noch Adressen.
+ * Quellen fuer den Healthcheck: array(fehlende Pflichtangaben, unvollstaendig eingerichtete, ohne brauchbare Werte, Alter
+ * der juengsten Antwort eines Dienstes; -1 = nie, null = keiner eingerichtet). Die eigene Station wird jede Minute gefragt.
  */
-function wd_gesundheit($jetzt = null, $etc = '/etc/apache2')
+function wd_gesund_quellen(array $c, array $q, $seit)
 {
-    $jetzt = $jetzt === null ? time() : (int) $jetzt;
-    $p = wd_paths();
-    if ($p['lbhome'] === '') {
-        return array(3, wd_t('GESUND.KEINE_WURZEL'));
-    }
-    $m = $p['datadir'] . '.upgrade_laeuft';
-    if (is_file($m) && $jetzt - (int) @filemtime($m) < 3600) {
-        return array(6, wd_t('GESUND.UPGRADE'));
-    }
-    $c = wd_inhalt_oder_null($p['config']);
-    if ($c === null && is_file($p['config']) && trim((string) @file_get_contents($p['config'])) !== '') {
-        return array(3, wd_t('GESUND.KONFIG'));
-    }
-    $c = (is_array($c) ? $c : array()) + wd_vorgaben();
-    if ((string) $c['lat'] === '' || (string) $c['lon'] === '' || (string) $c['warnzelle'] === '') {
-        return array(6, wd_t('GESUND.STANDORT'));
-    }
-    $st = wd_json_lesen(wd_tmpdir(false) . '/zustand.json');
-    if (!is_array($st) || !isset($st['ts'])) {
-        return array(4, wd_t('GESUND.KEIN_LAUF'));
-    }
-    if ($jetzt - (int) $st['ts'] > 300) {
-        return array(3, sprintf(wd_t('GESUND.ALT'), (int) floor(($jetzt - (int) $st['ts']) / 60)));
-    }
-    $q = isset($st['quellen']) && is_array($st['quellen']) ? $st['quellen'] : array();
-    foreach (array('open_meteo' => 'Open-Meteo', 'dwd' => 'DWD') as $k => $n) {
-        if (!empty($q[$k]['ein']) && empty($q[$k]['ok'])) {
-            return array(4, sprintf(wd_t('GESUND.QUELLE'), $n));
+    $fehlt = array(); $halb = array(); $stumm = array(); $alter = null;
+    foreach (wd_quellen_liste() as $n => $h) {
+        if (empty($c[$h])) { continue; }
+        $e = (isset($q[$n]) && is_array($q[$n]) ? $q[$n] : array()) + array('ok' => false, 'fehl' => 0, 'alter_s' => null, 'meldung' => '');
+        $g = wd_quelle_fehlt($n, $e, $c);
+        if ($g === 'L_ZELLE') { $fehlt['warnzelle'] = wd_t('FELD.warnzelle'); }
+        if ($g === 'L_STANDORT') {
+            foreach (array('lat', 'lon') as $k) { if (trim((string) $c[$k]) === '') { $fehlt[$k] = wd_t('FELD.' . $k); } }
         }
+        if (in_array($g, array('L_ARS', 'L_LAND', 'L_WU_STATION', 'L_SCHLUESSEL', 'L_ADRESSE'), true)) { $halb[] = wd_t('QUELLE.N_' . $n); }
+        if ($g !== '') { continue; }
+        if ($n !== 'station' && $n !== 'loxone') {
+            $a = $e['alter_s'] === null ? -1 : (int) $e['alter_s'] + (int) $seit;
+            if ($alter === null || $alter < 0 || ($a >= 0 && $a < $alter)) { $alter = $a; }
+        }
+        if (!empty($e['ok']) || empty($e['fehl']) || ($n === 'brightsky' && !empty($q['dwd']['ok']))) { continue; }
+        if ($n === 'station' && $e['alter_s'] !== null && (int) $e['alter_s'] <= 900) { continue; }
+        $stumm[] = wd_t('QUELLE.N_' . $n);
     }
-    $em = wd_emu_gesund($c, $jetzt, $etc);
-    if ($em !== null) {
-        return array($em[0], $em[2] !== '' ? sprintf(wd_t($em[1]), $em[2]) : wd_t($em[1]));
-    }
-    list($v2) = wd_v2_lage($c);
-    if ($v2 === false) {
-        return array(4, wd_t('GESUND.HAKEN'));
-    }
-    return array(5, wd_t('GESUND.OK'));
+    return array($fehlt, $halb, $stumm, $alter);
+}
+
+function wd_gesund_lage()
+{
+    $p = wd_paths();
+    $c = wd_config();
+    $ort = trim((string) $c['lat'] . (string) $c['lon'] . (string) $c['warnzelle']) !== '';
+    $aus = array('bereit' => $ort, 'befunde' => array($ort ? null : gesund_b_einrichten()));
+    if (!$aus['bereit']) { return $aus; }
+    $st = wd_json_lesen(wd_tmpdir() . '/zustand.json');
+    $seit = isset($st['ts']) ? max(0, time() - (int) $st['ts']) : -1;
+    $q = isset($st['quellen']) && is_array($st['quellen']) ? $st['quellen'] : array();
+    list($fehlt, $halb, $stumm, $alter) = wd_gesund_quellen($c, $q, $seit);
+    $abruf = $seit < 0 || $alter === null ? null
+        : gesund_b_alter('ABRUF', $alter, 60 * max((int) $c['prog_max_alter_min'], 3 * (int) $c['om_takt_min']));
+    $haus = wd_haus_testzeile($c);
+    $pv = wd_pv_testzeile_grund($c);
+    $hb = wd_pruef_praefix_haus($c);
+    $stufe = gesund_hochfahren('') === null ? 4 : 6;
+    $pv_fertig = wd_pv_flaechen($c) && wd_position($c) !== null && !empty($c['om_ein']);
+    $aus['befunde'] = array(
+        gesund_b_alter('LAUF', $seit, 300),
+        $abruf,
+        gesund_b_fehlt($fehlt),
+        $halb ? array(4, sprintf(wd_t('GESUND.HALB'), gesund_aufzaehlung($halb))) : null,
+        $stumm && ($abruf === null || $abruf[0] === 6) ? array($stufe, sprintf(wd_t('GESUND.QUELLE'), gesund_aufzaehlung($stumm))) : null,
+        wd_emu_gesund($c, time()),
+        $haus[0] === false ? array($stufe, wd_t('PRUEF.HAUS') . ': ' . $haus[1]) : null,
+        $pv[0] === false ? array($pv_fertig ? $stufe : 4, wd_t('PRUEF.PV') . ': ' . $pv[1]) : null,
+        $hb[0] === 0 ? array(4, wd_t('HAUSBEREICH.F_TEST') . ' ' . $hb[1]) : null,
+        gesund_b_rechte($p['config']),
+    );
+    $aus['gut'] = gesund_gut($alter === null ? 'LAUF' : 'ABRUF', $alter === null ? $seit : $alter,
+        !empty($st['prog_ok']) && !empty($st['warn_ok']) ? wd_t('GESUND.AKTUELL') : '');
+    $aus['mqtt'] = empty($c['mqtt_ein']) ? '' : 'udp';
+    $aus['haken'] = empty($c['mqtt_ein']) ? null
+        : wd_v2_soll($c, (array) gesund_abos(gesund_json($p['lbhome'] . '/config/system/subscriptions.json')));
+    return $aus;
 }
 
 function wd_gateway_autostart()
 {
     $g = wd_paths()['general'];
     $d = $g !== '' ? wd_json_lesen($g) : null;
-    return (is_array($d) && isset($d['Mqtt'])) ? !empty($d['Mqtt']['Gatewayautostart']) : null;
+    return (is_array($d) && isset($d['Mqtt'])) ? gesund_autostart(isset($d['Mqtt']['Gatewayautostart']) ? $d['Mqtt']['Gatewayautostart'] : null) : null;
+}
+
+/**
+ * Soll-Liste des Gateways V2: die Pflichthaken, dazu angehakte freiwillige Themen, die "Noncached" brauchen. $abo:
+ * Thema => Noncached. Ein zusaetzliches "Noncached" schadet nicht und gilt als gewollt.
+ */
+function wd_v2_soll($c, array $abo)
+{
+    $s = array();
+    foreach (wd_hakenliste($c) as $z) {
+        $pf = $z['pflicht'] === 'P';
+        if (!$pf && !($z['nc'] && array_key_exists($z['thema'], $abo))) { continue; }
+        $s[] = array('thema' => $z['thema'], 'name' => $z['thema'], 'noncached' => $z['nc'] || !empty($abo[$z['thema']]), 'pflicht' => $pf);
+    }
+    return $s;
 }
 
 /** Lage der V2-Haken. null = nicht feststellbar. Liest subscriptions.json nur. */
@@ -851,25 +897,12 @@ function wd_v2_lage($c)
     if ($f === 0 || $h === '') { return array(null, wd_t('PRUEF.V2_UNKLAR')); }
     if ($f < 2) { return array(null, wd_t('PRUEF.V2_V1')); }
     if (empty($c['mqtt_ein'])) { return array(null, wd_t('PRUEF.V2_AUS')); }
-    $d = wd_json_lesen($h . '/config/system/subscriptions.json');
-    if ($d === null) { return array(null, wd_t('PRUEF.V2_DATEI')); }
-    $abo = array();
-    foreach (array('Subscriptions', 'subscriptions') as $s) {
-        foreach (isset($d[$s]) && is_array($d[$s]) ? $d[$s] : array() as $e) {
-            if (!is_array($e)) { continue; }
-            $id = ''; foreach (array('Id', 'id', 'Topic', 'topic') as $k) { if (isset($e[$k]) && is_string($e[$k])) { $id = trim($e[$k]); break; } }
-            $nc = false; foreach (array('Noncached', 'noncached') as $k) { if (isset($e[$k]) && is_scalar($e[$k])) { $nc = in_array(strtolower((string) $e[$k]), array('1', 'true', 'yes', 'on'), true) || $e[$k] === true; break; } }
-            if ($id !== '') { $abo[$id] = $nc; }
-        }
-    }
-    $fehlt = array(); $ncf = array(); $n = 0; $da = 0;
-    foreach (wd_hakenliste($c) as $z) {
-        if ($z['pflicht'] !== 'P') { if (isset($abo[$z['thema']]) && $z['nc'] && !$abo[$z['thema']]) { $ncf[] = $z['thema']; } continue; }
-        $n++;
-        if (!isset($abo[$z['thema']])) { $fehlt[] = $z['thema']; continue; }
-        $da++;
-        if ($z['nc'] && !$abo[$z['thema']]) { $ncf[] = $z['thema']; }
-    }
+    $abo = gesund_abos(gesund_json($h . '/config/system/subscriptions.json'));
+    if ($abo === null) { return array(null, wd_t('PRUEF.V2_DATEI')); }
+    $soll = wd_v2_soll($c, $abo);
+    list(, $fehlt, $ncf) = gesund_haken_abgleich($soll, $abo);
+    $n = count(array_filter($soll, function ($e) { return $e['pflicht']; }));
+    $da = $n - count($fehlt);
     if (!$fehlt && !$ncf) { return array(true, sprintf(wd_t('PRUEF.V2_OK'), $n)); }
     // 0.9.8: nur nennen, was wirklich fehlt (bis 0.9.7 stand "Noncached fehlt: ." auch mit leerer Liste); dazu, was das bedeutet.
     $kurz = function ($l) { return implode(', ', array_slice($l, 0, 6)) . (count($l) > 6 ? ' ' . sprintf(wd_t('PRUEF.V2_MEHR'), count($l) - 6) : ''); };

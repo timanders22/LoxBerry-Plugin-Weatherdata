@@ -523,7 +523,10 @@ function wd_pv_testzeile_grund(array $c)
     if (empty($c['mqtt_ein'])) { return array(true, $t . ' ' . wd_t('PV.T_MQTT_AUS')); }
     $sz = wd_json_lesen(wd_pv_sitzung_datei());
     if (!is_array($sz) || !isset($sz['lage'], $sz['zeit'])) { return array(null, $t . ' ' . wd_t('PV.T_NIE')); }
-    if ($sz['lage'] !== 'ok' || time() - (int) $sz['zeit'] > 150) {
+    if ($sz['lage'] === 'ok' && time() - (int) $sz['zeit'] > 150) {
+        return array(false, $t . ' ' . sprintf(wd_t('PV.T_STILL'), date('d.m. H:i', (int) $sz['zeit'])));
+    }
+    if ($sz['lage'] !== 'ok') {
         return array(false, $t . ' ' . sprintf(wd_t('PV.T_FEHL'), date('H:i:s', (int) $sz['zeit']), wd_t('HAUS.LAGE_' . strtoupper(preg_replace('/[^a-z_]/', '', (string) $sz['lage'])))));
     }
     return array(true, $t . ' ' . sprintf(wd_t('PV.T_GESENDET'), date('H:i:s', (int) $sz['zeit'])));

@@ -511,6 +511,7 @@ function wd_haus_testzeile(array $c)
     $g = function ($t) use ($w) { $v = isset($w[$t]) ? (string) $w[$t] : '-'; return in_array($v, array('-', '-1', '-999'), true) ? wd_t('HAUS.OHNE') : $v; };
     $frisch = $sz['lage'] === 'ok' && time() - (int) $sz['zeit'] <= 150;
     if (!$frisch) {
+        if ($sz['lage'] === 'ok') { return array(false, sprintf(wd_t('HAUS.T_STILL'), date('d.m. H:i', (int) $sz['zeit']))); }
         return array(false, sprintf(wd_t('HAUS.T_FEHL'), date('H:i:s', (int) $sz['zeit']), wd_t('HAUS.LAGE_' . strtoupper(preg_replace('/[^a-z_]/', '', (string) $sz['lage'])))));
     }
     return array(true, sprintf(wd_t('HAUS.T_AN'), date('H:i:s', (int) $sz['zeit']), $g('haus/wetter/jetzt/grad'), $g('haus/wetter/heute/hoch_grad'), $g('haus/wetter/warnung/stufe'), $g('haus/wetter/pollen/stufe'),

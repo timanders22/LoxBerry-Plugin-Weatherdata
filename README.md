@@ -109,6 +109,14 @@ Dieses Plugin enthält keinen fremden Code. Es liest:
 
 Die Unwetterzentrale ist wegen ihrer Bedingungen bewusst nicht eingebaut. **WetterOnline ist ebenfalls nicht eingebaut, anders als bei Weather4Lox:** Es gibt keine öffentlich dokumentierte Schnittstelle; Weather4Lox nutzt Adressen, die für die WetterOnline-App gedacht sind. Die AGB (Fassung vom 24.02.2025, Ziffer 2) untersagen die unberechtigte Vervielfältigung und Speicherung der Inhalte und verweisen auf eine Anfrage vorab. Das Antwortformat des Emulators ist am öffentlichen Quelltext von Weather4Lox (Apache-2.0, Michael Schlenstedt, Jan Wachsmuth) abgelesen; es ist keine Zeile daraus übernommen. „Loxone“ ist eine Marke ihres Inhabers. Lizenz dieses Plugins: MIT.
 
+## Neu in 0.9.28
+
+- **Healthcheck in allen Plugins gleich:** Der Healthcheck läuft jetzt über ein gemeinsames Modul. Die Meldungen gibt es in Deutsch und Englisch, ein Fehler nennt den Namen des Plugins, und bricht die Selbstprüfung ab, steht das da statt eines Fragezeichens. Fehlende Haken im MQTT-Gateway V2 sind nur noch ein Hinweis, keine Warnung mehr. Geprüft werden jetzt alle eingeschalteten Quellen, nicht nur Open-Meteo und der DWD, dazu die Lieferung von haus/wetter und haus/pv; ein einzelner Fehlschlag wird nicht gemeldet.
+- Fehlt in der `general.json` die Angabe, ob das MQTT-Gateway von selbst startet (LoxBerry 3.0), gilt es jetzt wie bei LoxBerry selbst als eingeschaltet. Bisher meldete das Plugin dort zu Unrecht, das Gateway sei aus.
+- **Berichtigt – Reiter *Test*, haus/wetter und haus/pv:** Kam nach einer gelungenen Sendung keine weitere, stand dort „ging nicht: in Ordnung“. Jetzt steht da, seit wann nichts mehr gesendet wurde.
+- Wird eine abgebrochene Aktualisierung wiederholt, etwa nach einem Stromausfall, kommen Einstellungen und Daten auf den Stand davor zurück.
+- Springt die Uhr des LoxBerry während einer Aktualisierung zurück, ruht der Hintergrundlauf trotzdem bis zu ihrem Ende. Bisher konnte er mitten in der Aktualisierung anlaufen.
+
 ## Neu in 0.9.27
 
 - **Neuer Reiter „Schaubild“:** Er zeigt für die nächsten 48 Stunden Temperatur, Regen, Warnungen, Böen und – mit eingeschalteter PV-Prognose – den erwarteten Sonnenstrom, jeweils mit der Quelle des aktuellen Werts. Frostgrenze, Hitzeschwelle 1, Starkregen und Sturm lassen sich dort einstellen; geschaltet wird aus dem Schaubild nichts.

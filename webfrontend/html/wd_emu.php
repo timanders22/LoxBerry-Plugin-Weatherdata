@@ -169,14 +169,14 @@ function wd_emu_lage(array $c, $etc = '/etc/apache2')
         'daten_ts' => is_array($d) ? (int) ($d['ts'] ?? 0) : 0, 'stunden' => is_array($d) && isset($d['std']) ? count($d['std']) : 0, 'abruf_ts' => is_array($a) ? (int) ($a['ts'] ?? 0) : 0);
 }
 
-/** Fuer wd_gesundheit: null oder array(Status, Schluessel, Wert). */
-function wd_emu_gesund(array $c, $jetzt, $etc = '/etc/apache2')
+/** Fuer den Healthcheck: null oder array(Stufe, Text). */
+function wd_emu_gesund(array $c, $jetzt)
 {
     if (empty($c['emu_ein'])) { return null; }
-    $e = wd_emu_lage($c, $etc);
-    if ($e['fremd']) { return array(4, 'GESUND.EMU_FREMD', implode(', ', $e['fremd'])); }
-    if (!$e['vhost']) { return array(4, 'GESUND.EMU_PORT', ''); }
-    if ($e['daten_ts'] === 0 || $jetzt - $e['daten_ts'] > 600) { return array(4, 'GESUND.EMU_DATEN', ''); }
-    if ($e['abruf_ts'] === 0 || $jetzt - $e['abruf_ts'] > 3 * 3600) { return array(6, 'GESUND.EMU_ABRUF', ''); }
+    $e = wd_emu_lage($c);
+    if ($e['fremd']) { return array(4, sprintf(wd_t('GESUND.EMU_FREMD'), implode(', ', $e['fremd']))); }
+    if (!$e['vhost']) { return array(4, wd_t('GESUND.EMU_PORT')); }
+    if ($e['daten_ts'] === 0 || $jetzt - $e['daten_ts'] > 600) { return array(gesund_hochfahren('') === null ? 4 : 6, wd_t('GESUND.EMU_DATEN')); }
+    if ($e['abruf_ts'] === 0 || $jetzt - $e['abruf_ts'] > 3 * 3600) { return array(6, wd_t('GESUND.EMU_ABRUF')); }
     return null;
 }

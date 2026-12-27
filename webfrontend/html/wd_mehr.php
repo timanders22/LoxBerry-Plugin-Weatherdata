@@ -761,12 +761,9 @@ function wd_quelle_klartext($n, $meldung, array $c)
     return isset($k[$h]) ? wd_t('QUELLE.' . $k[$h]) : sprintf(wd_t('QUELLE.K_HTTP'), $h);
 }
 
-/** Eine Zeile der Quellenuebersicht: array(Lage, Meldung). Fehlt eine Eintragung oder wird die Quelle gar nicht gefragt, sagt sie das statt "keine gueltige Antwort". */
-function wd_quelle_anzeige($n, array $q, array $c, array $alle = array())
+/** Was einer eingeschalteten Quelle noch fehlt: Schluessel aus [QUELLE] oder ''. */
+function wd_quelle_fehlt($n, array $q, array $c)
 {
-    $li = wd_quellen_liste();
-    $ein = isset($li[$n]) ? !empty($c[$li[$n]]) : !empty($q['ein']);
-    if (!$ein) { return array(wd_t('QUELLE.AUS'), ''); }
     $leer = function ($k) use ($c) { return trim((string) ($c[$k] ?? '')) === ''; };
     $pq = wd_prog_quellen();
     $grund = '';
@@ -784,6 +781,16 @@ function wd_quelle_anzeige($n, array $q, array $c, array $alle = array())
         if ($art === 'weiche' && !wd_st_vorhanden($c)) { $grund = 'L_WEICHE'; }
         elseif ($art === 'direkt' && $leer('station_host1') && $leer('station_host2')) { $grund = 'L_ADRESSE'; }
     }
+    return $grund;
+}
+
+/** Eine Zeile der Quellenuebersicht: array(Lage, Meldung). Fehlt eine Eintragung oder wird die Quelle gar nicht gefragt, sagt sie das statt "keine gueltige Antwort". */
+function wd_quelle_anzeige($n, array $q, array $c, array $alle = array())
+{
+    $li = wd_quellen_liste();
+    $ein = isset($li[$n]) ? !empty($c[$li[$n]]) : !empty($q['ein']);
+    if (!$ein) { return array(wd_t('QUELLE.AUS'), ''); }
+    $grund = wd_quelle_fehlt($n, $q, $c);
     if ($grund !== '') { return array(wd_t('QUELLE.' . $grund), ''); }
     if (!empty($q['ok'])) { return array(wd_t('QUELLE.OK'), (string) ($q['meldung'] ?? '')); }
     if ($n === 'brightsky' && !empty($alle['dwd']['ok'])) { return array(wd_t('QUELLE.L_RUECKFALL'), wd_t('QUELLE.RUECKFALL_T')); }
