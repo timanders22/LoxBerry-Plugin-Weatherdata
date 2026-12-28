@@ -465,6 +465,23 @@ function wd_json_schreiben($pfad, $d, $modus = 0600)
     return $js === false ? false : wd_datei_schreiben($pfad, $js, $modus);
 }
 
+/**
+ * Kleiner Stand im Datenordner als JSON: was schon gemeldet ist, die Quellen samt Abrufbremse, die letzten Werte. Laesst er sich dort
+ * nicht schreiben, fuehrt der Ersatz des gemeinsamen Merkers (meldung.php). Nicht fuer die Bilanz (Verlauf) und nicht fuer Geheimes.
+ */
+function wd_merker_lesen($pfad)
+{
+    if (wd_nur_lesen()) { return wd_json_lesen(is_file(meld_merker_ersatz($pfad)) ? meld_merker_ersatz($pfad) : $pfad); }
+    $d = json_decode(meld_merker_lesen($pfad), true);
+    return is_array($d) ? $d : null;
+}
+
+function wd_merker_schreiben($pfad, $d)
+{
+    $js = json_encode($d, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    return $js === false ? '' : meld_merker_schreiben($pfad, $js, 0600);
+}
+
 /** $anlegen = false: nur lesen, die unangemeldeten Endpunkte legen nichts an. */
 function wd_tmpdir($anlegen = true)
 {
@@ -801,6 +818,23 @@ function wd_gateway_fassung()
     return (is_array($d) && isset($d['Mqtt']['Gatewayversion'])) ? (int) $d['Mqtt']['Gatewayversion'] : 0;
 }
 
+if (!defined('WD_QUELLE_FRIST')) { define('WD_QUELLE_FRIST', 900); }
+
+/**
+ * Liefert diese eingeschaltete, vollstaendig eingetragene Quelle nichts Brauchbares, obwohl sie es sollte? Eine Regel fuer
+ * Healthcheck und Meldung: Bright Sky ruht, solange der DWD liefert; Loxone hat nach dem Hochfahren die volle Gueltigkeit Zeit.
+ */
+function wd_quelle_gestoert($n, array $e, array $alle, array $c)
+{
+    if (!empty($e['ok']) || ($n === 'brightsky' && !empty($alle['dwd']['ok']))) { return false; }
+    if ($n === 'station' && $e['alter_s'] !== null) { return (int) $e['alter_s'] > WD_QUELLE_FRIST; }
+    if ($n === 'loxone') {
+        $l = gesund_laufzeit();
+        return $e['alter_s'] !== null && ($l < 0 || $l > max(10, min(180, (int) $c['lox_gueltig_min'])) * 60);
+    }
+    return !empty($e['fehl']);
+}
+
 /**
  * Quellen fuer den Healthcheck: array(fehlende Pflichtangaben, unvollstaendig eingerichtete, ohne brauchbare Werte, Alter
  * der juengsten Antwort eines Dienstes; -1 = nie, null = keiner eingerichtet). Die eigene Station wird jede Minute gefragt.
@@ -822,9 +856,7 @@ function wd_gesund_quellen(array $c, array $q, $seit)
             $a = $e['alter_s'] === null ? -1 : (int) $e['alter_s'] + (int) $seit;
             if ($alter === null || $alter < 0 || ($a >= 0 && $a < $alter)) { $alter = $a; }
         }
-        if (!empty($e['ok']) || empty($e['fehl']) || ($n === 'brightsky' && !empty($q['dwd']['ok']))) { continue; }
-        if ($n === 'station' && $e['alter_s'] !== null && (int) $e['alter_s'] <= 900) { continue; }
-        $stumm[] = wd_t('QUELLE.N_' . $n);
+        if (wd_quelle_gestoert($n, $e, $q, $c)) { $stumm[] = wd_t('QUELLE.N_' . $n); }
     }
     return array($fehlt, $halb, $stumm, $alter);
 }
@@ -1234,8 +1266,8 @@ function wd_praefix_haus_melden($cfg, $merk = null)
  *
  * Auftrag des Hausherrn 23.11.2026, Entscheidungen 23./24.11.2026: dieselben Anlaesse wie die Ansage, eigener Haken je
  * Anlass, ab Werk aus; Sperre, Bremse und Versand im Modul. Die Erkennung laeuft auch ohne Ausgabeart, wenn eine Meldung
- * eingeschaltet ist (wd_meld_aktiv()), und legt einen Anlass hin, wenn Ansage ODER Meldung ihn will
- * (wd_meld_will()); der Sender trennt die Wege wieder (wd_meld_nur_ansage()).
+ * eingeschaltet ist (wd_meld_aktiv()), und legt einen Anlass hin, wenn Ansage ODER Meldung ihn will;
+ * der Sender trennt die Wege wieder.
  */
 
 /** Die meldbaren Anlaesse: Name => Beschriftung (dieselben wie die Ansage). */
@@ -1279,43 +1311,10 @@ function wd_meld_aktiv($cfg = null)
     return meld_irgendein_an(wd_meld_block($cfg));
 }
 
-/** Will die Ansage ODER die Meldung diesen Anlass? */
-function wd_meld_will($a, $cfg = null)
-{
-    if ($cfg === null) { $cfg = wd_config(); }
-    return wd_ansage_anlass_sprache($a, $cfg) || meld_anlass_an(wd_meld_block($cfg), (string) $a);
-}
-
 /** Der Kontext des Moduls: Datenordner (data/plugins/<ordner>, daraus der Absender) und Texte - wie bei der Ansage. */
 function wd_meld_k()
 {
     return wd_ansage_k();
-}
-
-/** Fuer die Ansage nur Eintraege, deren Ansage-Haken gesetzt ist; ein Eintrag ohne bekannten Anlass bleibt wie bisher. */
-function wd_meld_nur_ansage(array $l, $cfg = null)
-{
-    if ($cfg === null) { $cfg = wd_config(); }
-    $anl = wd_meld_anlaesse();
-    $aus = array();
-    foreach ($l as $e) {
-        if (is_array($e) && array_key_exists(meld_anlass_von($e), $anl) && !wd_ansage_anlass_sprache(meld_anlass_von($e), $cfg)) { continue; }
-        $aus[] = $e;
-    }
-    return $aus;
-}
-
-/** Die Eintraege an SignalBot melden. Protokoll: eine Zeile, wenn gesendet oder gescheitert (nie der Text). */
-function wd_meld_senden(array $l, $cfg = null)
-{
-    if ($cfg === null) { $cfg = wd_config(); }
-    $b = wd_meld_block($cfg);
-    if (empty($b['ein']) || !$l) { return null; }
-    $a = meld_regel_senden($l, $b, wd_meld_k());
-    if ($a['regel'] === '' || in_array($a['regel'], array('BREMSE', 'STAND', 'ORDNER'), true)) {
-        wd_log(meld_regel_kurz($a));
-    }
-    return $a;
 }
 
 /** Der Knopf "Testmeldung senden": array(angenommen, Satz). Geht an Haken, Sperre und Bremse vorbei. */
@@ -1362,8 +1361,9 @@ function wd_meld_anlass_von($schluessel)
 function wd_meld_quelle_eintrag($dienst, $ok, $sp)
 {
     $d = (string) $dienst;
-    return array('schluessel' => 'quelle|' . $d . '|' . ($ok ? 1 : 0), 'anlass' => $ok ? 'quelle_wieder' : 'quelle_weg',
-                 'text' => sprintf(wd_t($ok ? 'QUELLE.MELD_WIEDER' : 'QUELLE.MELD_AUS', $sp), wd_t('QUELLE.N_' . $d, $sp)));
+    $e = array('schluessel' => 'quelle|' . $d . '|' . ($ok ? 1 : 0), 'anlass' => $ok ? 'quelle_wieder' : 'quelle_weg',
+               'text' => sprintf(wd_t($ok ? 'QUELLE.MELD_WIEDER' : 'QUELLE.MELD_AUS', $sp), wd_t('QUELLE.N_' . $d, $sp)));
+    return $ok ? $e + array('nur_nach' => 'quelle|' . $d . '|0') : $e;
 }
 
 /** Zuordnung fuer den Versand: der eine Haken 'quelle' gilt fuer beide Anlassnamen quelle_weg / quelle_wieder. */
@@ -1376,16 +1376,55 @@ function wd_meld_quelle_zuordnung(array $b)
 }
 
 /**
+ * Flanke einer Quelle: array(Stand oder null, Tat) wie meld_flanke(). Gemeldet wird nach WD_QUELLE_FRIST beobachteter
+ * Fehlversuche und nur, wenn auch der letzte gute Wert zu alt ist. Eine abgerufene Quelle muss in der beobachteten Zeit
+ * zweimal gescheitert sein ('v': erster Fehlversuch darin), denn ihr Abrufabstand waechst auf bis zu 60 Minuten.
+ * Fehlt eine Angabe oder ruht Bright Sky, faellt der Stand still zurueck. $e: gemerkter Stand, null oder (bis 0.9.28) 0|1.
+ */
+function wd_quelle_flanke($e, $n, array $q, array $alle, array $c, $jetzt)
+{
+    if (is_int($e)) { $e = array('z' => $e ? 0 : 1, 's' => $jetzt, 'g' => $e ? 0 : 1); }
+    if (!is_array($e)) { $e = null; }
+    $ok = !empty($q['ok']);
+    if (wd_quelle_fehlt($n, $q, $c) !== '' || ($n === 'brightsky' && !$ok && !empty($alle['dwd']['ok']))) {
+        return meld_flanke($e, null, 0, $jetzt);
+    }
+    if ($e === null) { $e = array('z' => 0, 's' => $jetzt, 'g' => 0); }
+    $gest = wd_quelle_gestoert($n, $q, $alle, $c);
+    $versucht = !empty($q['fehl']) && (int) $e['g'] === 0;
+    if (!$ok && !$gest && !$versucht) { return array($e, 'nichts'); }
+    $erst = 0;
+    if ($versucht && $n !== 'station' && $n !== 'loxone') {
+        $v = (int) $q['versuch_ts'];
+        $erst = isset($e['v']) && (int) $e['v'] >= (int) $e['s'] && (int) $e['v'] <= $jetzt ? (int) $e['v'] : ($v >= (int) $e['s'] ? $v : 0);
+        if (!$erst || $v <= $erst) { $gest = false; }
+    }
+    list($e, $tat) = meld_flanke($e, $gest || $versucht, $gest ? WD_QUELLE_FRIST : PHP_INT_MAX, $jetzt);
+    if ($erst && (int) $e['z'] === 1 && (int) $e['g'] === 0) { $e['v'] = $erst; }
+    return array($e, $tat);
+}
+
+/** Fiel ein Ausfall in die Sperre und haelt er an: 'm', wenn er jetzt noch einmal zu melden ist (meld_nachholen()); eine Ansage dazu gibt es nicht. */
+function wd_meld_nachholen($s, $stand, $jetzt)
+{
+    if (!function_exists('meld_nachholen')) { return ''; }
+    $d = wd_datadir();
+    return meld_nachholen($s, $stand, $jetzt, $d, function () use ($d) {
+        return array('block' => wd_meld_block(wd_config()), 'm' => wd_meld_block(wd_config())['sperre_min']);
+    });
+}
+
+/**
  * Aus dem Minutenlauf (0.9.23, Entscheidung des Hausherrn 24.11.2026, F2): die Anlaesse der Ansage mit den Haken der
- * Meldung (wd_ansage_plan() mit a_* := Haken), eigener Merker meld_stand.json; dazu die Flanke quelle/<dienst>/ok der
- * eingeschalteten Dienste (meld_quellen.json, beim ersten Lauf nur gemerkt). Ab Werk aus: ohne Block nichts, und der
- * Quellenmerker wird verworfen (beim Einschalten keine alte Flanke). Rueckgabe aus, nichts, die Regel des Moduls oder die
+ * Meldung (wd_ansage_plan() mit a_* := Haken), eigener Merker meld_stand.json; dazu die Flanke wd_quelle_flanke() der
+ * eingeschalteten Dienste (meld_quellen.json). Ab Werk aus: ohne Block nichts, und der
+ * Quellenmerker wird verworfen (die Frist beginnt mit dem Einschalten neu). Rueckgabe aus, nichts, die Regel des Moduls oder die
  * Lage der Quittung (angenommen, ...).
  */
 function wd_meld_lauf(array $st, array $c, $jetzt)
 {
     $qf = wd_datadir() . '/meld_quellen.json';
-    if (!wd_meld_aktiv($c)) { if (is_file($qf)) { @unlink($qf); } return 'aus'; }
+    if (!wd_meld_aktiv($c)) { meld_merker_schreiben($qf, ''); return 'aus'; }
     $b = wd_meld_block($c);
     $sp = (string) $c['ansage_sprache'];
     $cm = $c;
@@ -1393,36 +1432,46 @@ function wd_meld_lauf(array $st, array $c, $jetzt)
         if ($a !== 'quelle') { $cm['a_' . $a] = meld_anlass_an($b, $a) ? 1 : 0; }
     }
     $f = wd_datadir() . '/meld_stand.json';
-    $stand = wd_json_lesen($f);
+    $stand = wd_merker_lesen($f);
     if (!is_array($stand)) { $stand = array('lagen' => array(), 'tag' => array()); }
     list($tag, $plan) = wd_tag_heute($st, $cm, $stand, wd_ansage_regeln($c), $jetzt, wd_regeln_heute_leser(wd_ansage_k($c), $jetzt));
+    /* Eine Warnlage, die keinen Broker fand, gilt nicht als gemeldet; bis zum naechsten Versuch ruht sie, eine beendete faellt weg. */
+    $o = json_decode((string) @file_get_contents(meld_ort(wd_datadir() . '/meldung_stand.json')), true);
+    foreach (isset($o['o']) && is_array($o['o']) ? array_keys($o['o']) : array() as $s) {
+        if (strpos((string) $s, 'quelle|') === 0) { continue; }
+        $gilt = in_array((string) $s, array_column($plan, 'schluessel'), true) ? 1 : 0;
+        if (wd_meld_nachholen((string) $s, $gilt, $jetzt) === '' && $gilt) {
+            $plan = array_filter($plan, function ($e) use ($s) { return $e['schluessel'] !== (string) $s; });
+        }
+    }
     $l = array();
     foreach ($plan as $e) {
         $l[] = array('schluessel' => (string) $e['schluessel'], 'anlass' => wd_meld_anlass_von($e['schluessel']),
                      'text' => (string) $e['text'], 'dringend' => !empty($e['dringend']));
     }
-    $vor = wd_json_lesen($qf);
+    $vor = wd_merker_lesen($qf);
     $jq = array();
-    foreach ((isset($st['quellen']) && is_array($st['quellen'])) ? $st['quellen'] : array() as $d => $q) {
-        if (is_array($q) && !empty($q['ein'])) { $jq[(string) $d] = !empty($q['ok']) ? 1 : 0; }
+    $alle = (isset($st['quellen']) && is_array($st['quellen']) && meld_anlass_an($b, 'quelle')) ? $st['quellen'] : array();
+    foreach ($alle as $d => $q) {
+        if (!is_array($q) || empty($q['ein'])) { continue; }
+        list($e, $tat) = wd_quelle_flanke(isset($vor[$d]) ? $vor[$d] : null, (string) $d, $q, $alle, $c, $jetzt);
+        if ($e !== null) { $jq[(string) $d] = $e; }
+        $weg = wd_meld_nachholen('quelle|' . $d . '|0', $tat === 'stoerung' ? 2 : (empty($e['g']) ? 0 : 1), $jetzt);
+        if ($tat === 'stoerung' || $tat === 'wieder') { $l[] = wd_meld_quelle_eintrag($d, $tat === 'wieder' ? 1 : 0, $sp); }
+        elseif ($weg !== '') { $l[] = wd_meld_quelle_eintrag($d, 0, $sp) + array('weg' => $weg); }
     }
-    if (is_array($vor) && meld_anlass_an($b, 'quelle')) {
-        foreach ($jq as $d => $ok) {
-            if (!array_key_exists($d, $vor) || (int) $vor[$d] === $ok) { continue; }
-            $l[] = wd_meld_quelle_eintrag($d, $ok, $sp);
-        }
-    }
-    wd_json_schreiben($qf, $jq);
+    if (!is_array($vor) || $jq !== $vor) { wd_merker_schreiben($qf, $jq); }
     if (!$l) {
-        wd_json_schreiben($f, wd_ansage_gesprochen($stand, array(), array(), $tag['heute'], $jetzt));
+        wd_merker_schreiben($f, wd_ansage_gesprochen($stand, array(), array(), $tag['heute'], $jetzt));
         return 'nichts';
     }
-    // wie wd_meld_senden(), aber mit der Zuordnung des Hakens 'quelle' auf quelle_weg / quelle_wieder
+    // mit der Zuordnung des Hakens 'quelle' auf quelle_weg / quelle_wieder
     $a = meld_regel_senden($l, wd_meld_quelle_zuordnung($b), wd_meld_k());
     if ($a['regel'] === '' || in_array($a['regel'], array('BREMSE', 'STAND', 'ORDNER'), true)) {
         wd_log(meld_regel_kurz($a));
     }
-    wd_json_schreiben($f, wd_ansage_gesprochen($stand, $plan, is_array($a) ? (array) $a['einzeln'] : array(), $tag['heute'], $jetzt));
+    $ohne = is_array($a) && isset($a['q']['lage']) && $a['q']['lage'] === 'kein_broker';
+    wd_merker_schreiben($f, wd_ansage_gesprochen($stand, $plan, is_array($a) && !$ohne ? (array) $a['einzeln'] : array(), $tag['heute'], $jetzt));
     if (!is_array($a)) { return 'aus'; }
     if ($a['regel'] !== '') { return $a['regel']; }
     return (is_array($a['q']) && isset($a['q']['lage'])) ? (string) $a['q']['lage'] : 'gesendet';

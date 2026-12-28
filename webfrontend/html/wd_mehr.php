@@ -196,7 +196,7 @@ function wd_prog_holen($c, $jetzt, $zwingen)
         list($code, $b, $hk) = wd_http($a[0], 25);
         $d = $code === 200 ? call_user_func($a[1], $b) : null;
         if ($d !== null) {
-            wd_json_schreiben(wd_datadir() . '/prog_' . $q . '.json', $d);
+            wd_merker_schreiben(wd_datadir() . '/prog_' . $q . '.json', $d);
             wd_bilanz_merken($q, $d['stunden'], $jetzt);
             $m['ok_ts'] = $jetzt; $m['fehl'] = 0; $m['meldung'] = 'HTTP 200';
             if ($q === 'met' && preg_match('/^Expires:\s*(.+)$/mi', (string) $hk, $t)) { $m['expires'] = wd_ts_iso(trim($t[1])); }
@@ -279,14 +279,14 @@ function wd_gewicht(array $lage, $q, $k)
 /** Faktor je Quelle wandert in 30 Minuten zwischen 0 und 1, damit ein Ausfall nicht als Sprung in Schwellen faehrt (Vorlage 4.2). */
 function wd_faktoren(array $an, $jetzt)
 {
-    $f = wd_datadir() . '/mix_faktoren.json'; $d = wd_json_lesen($f); if (!is_array($d)) { $d = array('ts' => $jetzt, 'q' => array()); }
+    $f = wd_datadir() . '/mix_faktoren.json'; $d = wd_merker_lesen($f); if (!is_array($d)) { $d = array('ts' => $jetzt, 'q' => array()); }
     $sch = min(1.0, max(0.0, ($jetzt - (int) $d['ts']) / 1800));
     foreach ($an as $q => $ok) {
         $alt = isset($d['q'][$q]) ? (float) $d['q'][$q] : ($ok ? 1.0 : 0.0);
         $d['q'][$q] = $ok ? min(1.0, $alt + $sch) : max(0.0, $alt - $sch);
     }
     $d['ts'] = $jetzt;
-    wd_json_schreiben($f, $d);
+    wd_merker_schreiben($f, $d);
     return $d['q'];
 }
 
@@ -335,7 +335,7 @@ function wd_prog_gesamt(array $c, array $q, $jetzt)
     foreach (wd_prog_quellen() as $n => $f) {
         $ok = !empty($q[$n]['ok']);
         $an[$n] = $ok;
-        $d = wd_json_lesen(wd_datadir() . ($n === 'open_meteo' ? '/prog.json' : '/prog_' . $n . '.json'));
+        $d = wd_merker_lesen(wd_datadir() . ($n === 'open_meteo' ? '/prog.json' : '/prog_' . $n . '.json'));
         if (!is_array($d) || !isset($d['stunden'])) { continue; }
         if ($ok || (int) ($q[$n]['alter_s'] ?? 999999) <= (int) $c['prog_max_alter_min'] * 60) { $je[$n] = $d['stunden']; }
         if ($n === 'open_meteo' && $ok) { $om = $d; }
@@ -380,7 +380,7 @@ function wd_fassade_holen($c, $jetzt, $zwingen)
         }
         $aus[$i + 1] = $max;
     }
-    if ($ok) { wd_json_schreiben(wd_datadir() . '/fassade.json', array('ts' => $jetzt, 'w' => $aus)); $m['ok_ts'] = $jetzt; $m['fehl'] = 0; $m['meldung'] = 'HTTP 200'; }
+    if ($ok) { wd_merker_schreiben(wd_datadir() . '/fassade.json', array('ts' => $jetzt, 'w' => $aus)); $m['ok_ts'] = $jetzt; $m['fehl'] = 0; $m['meldung'] = 'HTTP 200'; }
     else { $m['fehl'] = (int) $m['fehl'] + 1; $m['meldung'] = wd_t('QUELLE.INHALT'); }
     wd_quelle_merken('fassade', $m);
 }
@@ -495,7 +495,7 @@ function wd_einfach_holen($q, $url, $leser, $datei, $takt, $jetzt, $zwingen, arr
     $m['versuch_ts'] = $jetzt;
     list($code, $b) = wd_http($url, 25, $kopf);
     $d = $code === 200 ? call_user_func($leser, $b) : null;
-    if ($d !== null) { wd_json_schreiben(wd_datadir() . '/' . $datei, $d); $m['ok_ts'] = $jetzt; $m['fehl'] = 0; $m['meldung'] = 'HTTP 200'; }
+    if ($d !== null) { wd_merker_schreiben(wd_datadir() . '/' . $datei, $d); $m['ok_ts'] = $jetzt; $m['fehl'] = 0; $m['meldung'] = 'HTTP 200'; }
     else { $m['fehl'] = (int) $m['fehl'] + 1; $m['meldung'] = $code === 200 ? wd_t('QUELLE.INHALT') : 'HTTP ' . $code; wd_log_einmal('e' . $q, $q . ': ' . $m['meldung']); }
     wd_quelle_merken($q, $m);
 }
@@ -561,9 +561,9 @@ function wd_empfang_lesen(array $e)
 function wd_umwelt(array &$st, array $c, $jetzt)
 {
     $q = $st['quellen'];
-    $st['luft'] = (!empty($q['luft']['ok'])) ? wd_json_lesen(wd_datadir() . '/luft.json') : null;
-    $st['pollen'] = (!empty($q['pollen']['ok'])) ? wd_json_lesen(wd_datadir() . '/pollen.json') : null;
-    $r = (!empty($q['radar']['ok'])) ? wd_json_lesen(wd_datadir() . '/radar.json') : null;
+    $st['luft'] = (!empty($q['luft']['ok'])) ? wd_merker_lesen(wd_datadir() . '/luft.json') : null;
+    $st['pollen'] = (!empty($q['pollen']['ok'])) ? wd_merker_lesen(wd_datadir() . '/pollen.json') : null;
+    $r = (!empty($q['radar']['ok'])) ? wd_merker_lesen(wd_datadir() . '/radar.json') : null;
     $st['radar'] = $r;
     $hoch = 0; $wahl = array();
     if (is_array($st['pollen'])) {
@@ -584,9 +584,9 @@ function wd_umwelt(array &$st, array $c, $jetzt)
     $best = null;
     foreach ($lage as $qn => $fr) { if (isset($fr['f0']) && ($best === null || $fr['f0'][1] < $best)) { $best = $fr['f0'][1]; } }
     $st['bilanz'] = $lage; $st['bilanz_fehler'] = $best === null ? null : round($best, 1);
-    $st['fassade'] = !empty($c['fassade_ein']) ? wd_json_lesen(wd_datadir() . '/fassade.json') : null;
+    $st['fassade'] = !empty($c['fassade_ein']) ? wd_merker_lesen(wd_datadir() . '/fassade.json') : null;
     // NINA: immer eigene Lage, anderer Absender
-    $n = (!empty($q['nina']['ok'])) ? wd_json_lesen(wd_datadir() . '/nina.json') : null;
+    $n = (!empty($q['nina']['ok'])) ? wd_merker_lesen(wd_datadir() . '/nina.json') : null;
     $st['nina'] = is_array($n) ? wd_lagen_ordnen($n, $jetzt) : null;
 }
 

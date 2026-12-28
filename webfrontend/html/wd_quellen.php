@@ -45,11 +45,16 @@ function wd_entpacken($b, $hk)
 /** Merker je Quelle: letzter Erfolg, Versuch, Meldung. Datei liegt im Datenordner. */
 function wd_quelle_lesen($q)
 {
-    $d = wd_json_lesen(wd_datadir() . '/quelle_' . $q . '.json');
-    return is_array($d) ? $d + array('ok_ts' => 0, 'versuch_ts' => 0, 'meldung' => '', 'fehl' => 0, 'etag' => '') : array('ok_ts' => 0, 'versuch_ts' => 0, 'meldung' => '', 'fehl' => 0, 'etag' => '');
+    $d = wd_merker_lesen(wd_datadir() . '/quelle_' . $q . '.json');
+    $d = (is_array($d) ? $d : array()) + array('ok_ts' => 0, 'versuch_ts' => 0, 'meldung' => '', 'fehl' => 0, 'etag' => '');
+    if ((int) $d['versuch_ts'] > time() || (int) $d['ok_ts'] > time()) {     // Uhr zurueckgestellt: gleich wieder abrufen
+        $d['versuch_ts'] = 0;
+        $d['ok_ts'] = min((int) $d['ok_ts'], time());
+    }
+    return $d;
 }
 
-function wd_quelle_merken($q, array $m) { wd_json_schreiben(wd_datadir() . '/quelle_' . $q . '.json', $m); }
+function wd_quelle_merken($q, array $m) { wd_merker_schreiben(wd_datadir() . '/quelle_' . $q . '.json', $m); }
 
 /** Bremse: Nach Fehlschlaegen wird der Abstand laenger, hoechstens 60 Minuten. */
 function wd_faellig(array $m, $takt_min, $jetzt)
@@ -118,7 +123,7 @@ function wd_om_holen($c, $jetzt, $zwingen = false)
     list($code, $b) = wd_http($u, 25);
     $d = $code === 200 ? wd_om_lesen($b) : null;
     if ($d !== null) {
-        wd_json_schreiben(wd_datadir() . '/prog.json', $d);
+        wd_merker_schreiben(wd_datadir() . '/prog.json', $d);
         wd_bilanz_merken('open_meteo', $d['stunden'], $jetzt);
         $m['ok_ts'] = $jetzt; $m['fehl'] = 0; $m['meldung'] = 'HTTP 200';
     } else {
@@ -218,12 +223,12 @@ function wd_dwd_holen($c, $jetzt, $zwingen = false)
     $m['versuch_ts'] = $jetzt;
     $kopf = array();
     $f = wd_datadir() . '/warn_dwd.json';
-    if ($m['etag'] !== '' && is_file($f)) { $kopf[] = 'If-None-Match: ' . $m['etag']; }
+    if ($m['etag'] !== '' && wd_merker_lesen($f) !== null) { $kopf[] = 'If-None-Match: ' . $m['etag']; }
     list($code, $b, $hk) = wd_http(wd_dwd_url($c), 40, $kopf);
     if ($code === 304) { $m['ok_ts'] = $jetzt; $m['fehl'] = 0; $m['meldung'] = 'HTTP 304'; wd_quelle_merken('dwd', $m); return; }
     $l = $code === 200 ? wd_cap_auswerten($b, trim((string) $c['warnzelle'])) : null;
     if ($l !== null) {
-        wd_json_schreiben($f, $l);
+        wd_merker_schreiben($f, $l);
         $m['ok_ts'] = $jetzt; $m['fehl'] = 0; $m['meldung'] = 'HTTP 200';
         $m['etag'] = preg_match('/^ETag:\s*(\S+)/mi', (string) $hk, $t) ? trim($t[1]) : '';
     } else {
@@ -264,7 +269,7 @@ function wd_bs_holen($c, $jetzt, $zwingen = false)
     list($code, $b) = wd_http('https://api.brightsky.dev/alerts?warn_cell_id=' . rawurlencode($zl) . '&tz=UTC', 25);
     $l = $code === 200 ? wd_bs_lesen($b) : null;
     if ($l !== null) {
-        wd_json_schreiben(wd_datadir() . '/warn_bs.json', $l);
+        wd_merker_schreiben(wd_datadir() . '/warn_bs.json', $l);
         $m['ok_ts'] = $jetzt; $m['fehl'] = 0; $m['meldung'] = 'HTTP 200';
     } else {
         $m['fehl'] = (int) $m['fehl'] + 1;
@@ -377,7 +382,7 @@ function wd_st_holen($c, $jetzt)
     } else {
         $e = wd_json_lesen(wd_tmpdir() . '/empfang.json');
         if (!is_array($e)) { return array(null, ''); }
-        $code = $jetzt - (int) $e['ts'] <= 600 ? 200 : 0; $b = '';
+        $code = abs($jetzt - (int) $e['ts']) <= 600 ? 200 : 0; $b = '';
     }
     $m = wd_quelle_lesen('station');
     $m['versuch_ts'] = $jetzt;
@@ -389,16 +394,16 @@ function wd_st_holen($c, $jetzt)
         $grund = $code === 200 ? wd_t('QUELLE.INHALT') : 'HTTP ' . $code;
     } else {
         $alt = end($verl['l']);
-        if (is_array($alt) && $jetzt - (int) $alt['ts'] <= 900 && abs((float) $w['temp_c'] - (float) $alt['t']) > (float) $c['station_sprung_k']) { $grund = wd_t('QUELLE.SPRUNG'); }
-        $pj = wd_json_lesen(wd_datadir() . '/prog.json');
+        if (is_array($alt) && abs($jetzt - (int) $alt['ts']) <= 900 && abs((float) $w['temp_c'] - (float) $alt['t']) > (float) $c['station_sprung_k']) { $grund = wd_t('QUELLE.SPRUNG'); }
+        $pj = wd_merker_lesen(wd_datadir() . '/prog.json');
         if (is_array($pj) && isset($pj['jetzt']['temp_c']) && $pj['jetzt']['temp_c'] !== null && abs((float) $w['temp_c'] - (float) $pj['jetzt']['temp_c']) > 20.0) { $grund = wd_t('QUELLE.SPRUNG'); }
         $sig = $w['temp_c'] . '|' . $w['rf_pct'] . '|' . $w['wind_kmh'] . '|' . $w['strahlung_wm2'] . '|' . $w['druck_hpa'];
-        if ($sig !== $verl['sig']) { $verl['sig'] = $sig; $verl['gleich_seit'] = $jetzt; }
+        if ($sig !== $verl['sig'] || (int) $verl['gleich_seit'] > $jetzt) { $verl['sig'] = $sig; $verl['gleich_seit'] = $jetzt; }
         elseif ($jetzt - (int) $verl['gleich_seit'] > (int) $c['station_gleich_min'] * 60) { $grund = wd_t('QUELLE.EINGEFROREN'); }
     }
     if ($grund === '' && $w !== null) {
         $verl['l'][] = array('ts' => $jetzt, 't' => $w['temp_c'], 'r' => $w['rf_pct'], 'w' => $w['wind_kmh']);
-        $verl['l'] = array_values(array_filter($verl['l'], function ($z) use ($jetzt) { return $jetzt - (int) $z['ts'] <= 960; }));
+        $verl['l'] = array_values(array_filter($verl['l'], function ($z) use ($jetzt) { return abs($jetzt - (int) $z['ts']) <= 960; }));
         $m['ok_ts'] = $jetzt; $m['fehl'] = 0; $m['meldung'] = 'HTTP 200';
     } else {
         $m['fehl'] = (int) $m['fehl'] + 1; $m['meldung'] = $grund;
@@ -432,7 +437,7 @@ function wd_zustand(array $c, $station, $jetzt)
     foreach (wd_quellen_liste() as $d => $h) {
         $m = wd_quelle_lesen($d);
         $alter = (int) $m['ok_ts'] > 0 ? $jetzt - (int) $m['ok_ts'] : null;
-        $q[$d] = array('ein' => !empty($c[$h]), 'alter_s' => $alter, 'meldung' => $m['meldung'], 'fehl' => (int) $m['fehl']);
+        $q[$d] = array('ein' => !empty($c[$h]), 'alter_s' => $alter, 'meldung' => $m['meldung'], 'fehl' => (int) $m['fehl'], 'versuch_ts' => (int) $m['versuch_ts']);
     }
     $om_grenze = (int) $c['prog_max_alter_min'] * 60; $warn_grenze = (int) $c['warn_max_alter_min'] * 60;
     foreach (array_keys(wd_prog_quellen()) as $d) { $q[$d]['ok'] = $q[$d]['ein'] && $q[$d]['alter_s'] !== null && $q[$d]['alter_s'] <= ($d === 'wttr' ? max($om_grenze, (wd_wttr_takt_min() + 30) * 60) : $om_grenze); }
@@ -460,7 +465,7 @@ function wd_zustand(array $c, $station, $jetzt)
         foreach ($prog['tage'] as $t) { if ((string) $t['datum'] >= $heute && $i < 3) { $st['tage'][$i++] = $t; } }
     }
     // 0.9.7: Stunden und Tage fuer die Wetterseite, ohne Standort. Wettercodes nur von Open-Meteo, solange es lebt.
-    $omd = !empty($q['open_meteo']['ok']) ? wd_json_lesen(wd_datadir() . '/prog.json') : null;
+    $omd = !empty($q['open_meteo']['ok']) ? wd_merker_lesen(wd_datadir() . '/prog.json') : null;
     $st['seite'] = wd_seite_daten($std, (is_array($omd) && isset($omd['stunden']) && is_array($omd['stunden'])) ? $omd['stunden'] : array(), ($st['prog_ok'] && is_array($prog['tage'])) ? $prog['tage'] : array(), $jetzt);
 
     // Jetzt: Station gewinnt, solange sie plausibel ist; dann Wunderground, dann Loxone (0.9.7); Rueckfall Prognose "jetzt", ausdruecklich gekennzeichnet.
@@ -514,7 +519,7 @@ function wd_zustand(array $c, $station, $jetzt)
     list($pg, $pl, $puv) = $st['prog_ok'] ? wd_prog_heute_rest($std, $jetzt) : array(null, null, null);
 
     // Schwellen mit Hysterese
-    $hz = wd_json_lesen(wd_datadir() . '/schwellen.json');
+    $hz = wd_merker_lesen(wd_datadir() . '/schwellen.json');
     if (!is_array($hz)) { $hz = array(); }
     $basis_j = $c['hitze_basis'] === 'luft' ? $jw['temp_c'] : $g;
     $basis_p = $c['hitze_basis'] === 'luft' ? $pl : $pg;
@@ -528,7 +533,7 @@ function wd_zustand(array $c, $station, $jetzt)
     $s['sturm'] = ($jw['boe_kmh'] === null && !isset($st['prog']['h12/boe_max_kmh'])) ? null : wd_hysterese($boe, (float) $c['sturm_kmh'], 5.0, !empty($hz['sturm']));
     $r1 = $st['prog']['h1/regen_mm'] ?? null; $r12 = $st['prog']['h12/regen_mm'] ?? null;
     $s['regen'] = ($r1 === null && $r12 === null && $jw['regen_mmh'] === null) ? null : (((float) ($jw['regen_mmh'] ?? 0) >= (float) $c['regen1h_mm'] || (float) ($r1 ?? 0) >= (float) $c['regen1h_mm'] || (float) ($r12 ?? 0) >= (float) $c['regen12h_mm']) ? 1 : 0);
-    wd_json_schreiben(wd_datadir() . '/schwellen.json', array_map(function ($v) { return (int) $v; }, $s));
+    wd_merker_schreiben(wd_datadir() . '/schwellen.json', array_map(function ($v) { return (int) $v; }, $s));
     $st['schwelle'] = $s;
     $st['schwelle_ok'] = $hmax !== null || $tmin !== null;
     $st['schwelle_regen'] = $s['regen']; $st['schwelle_sturm'] = $s['sturm'];
@@ -536,9 +541,9 @@ function wd_zustand(array $c, $station, $jetzt)
 
     // Warnungen: Fuehrung statt Vergleich. DWD lebt = DWD. Sonst Bright Sky. Sonst keine Aussage.
     $quelle = 'keine'; $roh = null;
-    if ($q['dwd']['ok']) { $roh = wd_json_lesen(wd_datadir() . '/warn_dwd.json'); $quelle = 'dwd'; }
-    elseif ($q['brightsky']['ok']) { $roh = wd_json_lesen(wd_datadir() . '/warn_bs.json'); $quelle = 'brightsky'; }
-    elseif ($q['meteoalarm']['ok']) { $roh = wd_json_lesen(wd_datadir() . '/meteoalarm.json'); $quelle = 'meteoalarm'; }
+    if ($q['dwd']['ok']) { $roh = wd_merker_lesen(wd_datadir() . '/warn_dwd.json'); $quelle = 'dwd'; }
+    elseif ($q['brightsky']['ok']) { $roh = wd_merker_lesen(wd_datadir() . '/warn_bs.json'); $quelle = 'brightsky'; }
+    elseif ($q['meteoalarm']['ok']) { $roh = wd_merker_lesen(wd_datadir() . '/meteoalarm.json'); $quelle = 'meteoalarm'; }
     if (!is_array($roh)) { $quelle = 'keine'; $roh = null; }
     $st['warn_ok'] = $roh !== null;
     $st['warn_quelle'] = $quelle;
@@ -563,7 +568,7 @@ function wd_zustand(array $c, $station, $jetzt)
     $st['sturm_vor'] = ($st['warn_ok'] || $s['sturm'] !== null) ? (($storm || !empty($s['sturm'])) ? 1 : 0) : null;
 
     // Innen und Lueften: Wert von Loxone (wd.php?innen=, gilt 30 Minuten), sonst Innenfuehler der Station; ohne Wert keine Aussage.
-    $i = wd_json_lesen(wd_datadir() . '/innen.json');
+    $i = wd_merker_lesen(wd_datadir() . '/innen.json');
     $innen = (is_array($i) && $jetzt - (int) $i['ts'] <= 1800) ? (float) $i['c'] : (is_array($station) && isset($station['innen_c']) ? $station['innen_c'] : null);
     $st['innen_c'] = $innen;
     if ($innen === null || $jw['temp_c'] === null) {
@@ -678,7 +683,7 @@ function wd_zaehler()
 function wd_warn_zaehlen(array &$st)
 {
     $f = wd_datadir() . '/warn_zaehler.json';
-    $d = wd_json_lesen($f);
+    $d = wd_merker_lesen($f);
     if (!is_array($d)) { $d = array('n' => 0, 'stand' => array()); }
     $neu = array(); $an = false; $jetzt = (int) $st['ts'];
     foreach ($st['lagen'] as $l) {
@@ -687,7 +692,7 @@ function wd_warn_zaehlen(array &$st)
     }
     if ($an) { $d['n'] = ((int) $d['n'] + 1) % 1000; }
     if ($st['warn_ok']) { $d['stand'] = $neu; }
-    wd_json_schreiben($f, $d);
+    wd_merker_schreiben($f, $d);
     $st['warn_zaehler'] = (int) $d['n'];
 }
 
@@ -744,16 +749,16 @@ function wd_ansagen(array $st, array $c, $jetzt)
     list($neu, $her2, $g) = ansage_token_abgleich($c['tts'], isset($c['ansage_token_herkunft']) ? $c['ansage_token_herkunft'] : array(), $k);
     if ($g) { $c['tts'] = $neu; $c['ansage_token_herkunft'] = $her2; wd_config_speichern($c); wd_log('Ansage: Sprechtoken uebernommen.'); }
     $f = wd_datadir() . '/ansage_stand.json';
-    $stand = wd_json_lesen($f);
+    $stand = wd_merker_lesen($f);
     if (!is_array($stand)) { $stand = array('lagen' => array(), 'tag' => array()); }
     /* 0.9.22: Fenster und Plan mit den Regeln fuer heute (an Nicht-Schultagen endet die Nachtruhe spaeter). */
     list($tag, $plan) = wd_tag_heute($st, $c, $stand, $rg, $jetzt, wd_regeln_heute_leser($k, $jetzt));
-    if (!$plan) { wd_json_schreiben($f, wd_ansage_gesprochen($stand, array(), array(), $tag['heute'], $jetzt)); return 'nichts'; }
+    if (!$plan) { wd_merker_schreiben($f, wd_ansage_gesprochen($stand, array(), array(), $tag['heute'], $jetzt)); return 'nichts'; }
     $ein = array();
     foreach ($plan as $e) { $ein[] = array_intersect_key($e, array('schluessel' => 1, 'text' => 1, 'dringend' => 1)); }
     $a = ansage_regel_sprechen($ein, ansage_token_fuer_lauf($c['tts'], isset($c['ansage_token_herkunft']) ? $c['ansage_token_herkunft'] : array(), $k), $rg, $k);
-    wd_json_schreiben($f, wd_ansage_gesprochen($stand, $plan, (array) $a['einzeln'], $tag['heute'], $jetzt));
-    if ($a['r'] !== null || !in_array($a['regel'], array('AUS', 'KEIN_ZIEL'), true)) { wd_log('Ansage: ' . ansage_regel_kurz($a)); }
+    wd_merker_schreiben($f, wd_ansage_gesprochen($stand, $plan, (array) $a['einzeln'], $tag['heute'], $jetzt));
+    if ($a['r'] !== null || !in_array($a['regel'], array('AUS', 'KEIN_ZIEL', 'KEIN_TEXT'), true)) { wd_log('Ansage: ' . ansage_regel_kurz($a)); }
     return $a['regel'] !== '' ? $a['regel'] : 'gesprochen';
 }
 
@@ -764,7 +769,7 @@ function wd_ansagen(array $st, array $c, $jetzt)
  */
 function wd_lauf($zwingen = false)
 {
-    $sp = @fopen(wd_datadir() . '/lauf.lock', 'ce');
+    $sp = @fopen(meld_ort(wd_datadir() . '/lauf.lock'), 'ce');
     if ($sp === false || !flock($sp, LOCK_EX | LOCK_NB)) {
         if (is_resource($sp)) { fclose($sp); }
         return null;
@@ -800,7 +805,7 @@ function wd_lauf_sperrt($zwingen)
     $sig = md5((string) json_encode(array_diff_key($werte, array('status/ts' => 1, 'status/zaehler' => 1, 'quelle/open_meteo/alter_s' => 1, 'quelle/dwd/alter_s' => 1, 'quelle/brightsky/alter_s' => 1, 'quelle/station/alter_s' => 1, 'quelle/wunderground/alter_s' => 1, 'quelle/loxone/alter_s' => 1, 'warnung/beginn_min' => 1))));
     $sf = wd_tmpdir() . '/mqtt_sig.txt';
     $alt = is_file($sf) ? explode('|', (string) file_get_contents($sf)) : array('', '0');
-    $voll = $sig !== $alt[0] || $jetzt - (int) ($alt[1] ?? 0) >= 300;
+    $voll = $sig !== $alt[0] || abs($jetzt - (int) ($alt[1] ?? 0)) >= 300;
     wd_mqtt_senden($voll ? $werte : array_intersect_key($werte, array('status/ok' => 1, 'status/ts' => 1, 'status/zaehler' => 1)), $c);
     if ($voll) { @file_put_contents($sf, $sig . '|' . $jetzt); }
     // 0.9.8: Hausthemen haus/wetter fuer andere Plugins (ab Werk aus); ein Fehler dort haelt die Ansagen nicht auf.

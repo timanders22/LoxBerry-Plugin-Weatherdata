@@ -60,7 +60,7 @@ function wd_emu_schreiben(array $c, array $std, $jetzt)
 {
     $f = wd_tmpdir() . '/emu_stunden.json';
     $om = array();
-    if (!empty($c['emu_ein'])) { $d = wd_json_lesen(wd_datadir() . '/prog.json'); if (is_array($d) && isset($d['stunden'])) { $om = $d['stunden']; } }
+    if (!empty($c['emu_ein'])) { $d = wd_merker_lesen(wd_datadir() . '/prog.json'); if (is_array($d) && isset($d['stunden'])) { $om = $d['stunden']; } }
     $z = !empty($c['emu_ein']) ? wd_emu_stunden($std, $om, $jetzt) : array();
     if (!$z) { if (is_file($f)) { @unlink($f); } return false; }
     return wd_json_schreiben($f, array('ts' => (int) $jetzt, 'std' => $z));

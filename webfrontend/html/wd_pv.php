@@ -158,7 +158,7 @@ function wd_pv_holen($c, $jetzt, $zwingen)
     $pos = wd_position($c);
     if (!$fl || $pos === null) { return; }
     $m = wd_quelle_lesen('pv');
-    $alt = wd_json_lesen(wd_datadir() . '/pv.json');
+    $alt = wd_merker_lesen(wd_datadir() . '/pv.json');
     $sig = wd_pv_sig($c, $fl);
     $anders = !is_array($alt) || (string) ($alt['sig'] ?? '') !== $sig;
     $frueh = ($anders || $zwingen) && $jetzt - (int) $m['versuch_ts'] >= 300;
@@ -174,7 +174,7 @@ function wd_pv_holen($c, $jetzt, $zwingen)
         $reihen[$k] = $r;
     }
     if ($ok) {
-        wd_json_schreiben(wd_datadir() . '/pv.json', array('ts' => $jetzt, 'sig' => $sig, 'reihen' => $reihen));
+        wd_merker_schreiben(wd_datadir() . '/pv.json', array('ts' => $jetzt, 'sig' => $sig, 'reihen' => $reihen));
         $m['ok_ts'] = $jetzt; $m['fehl'] = 0; $m['meldung'] = 'HTTP 200';
     } else {
         $m['fehl'] = (int) $m['fehl'] + 1;
@@ -305,7 +305,7 @@ function wd_pv_ergebnis(array $c, $jetzt = null)
     $jetzt = $jetzt === null ? time() : (int) $jetzt;
     $fl = wd_pv_flaechen($c);
     if (empty($c['haus_pv_ein'])) { $e = wd_pv_rechnen(null, array(), 1, 0, $jetzt); $e['grund'] = 'aus'; return $e; }
-    return wd_pv_rechnen(wd_json_lesen(wd_datadir() . '/pv.json'), $fl, $c['pv_faktor'] ?? 0.85, $c['pv_wr_max_w'] ?? 0, $jetzt, wd_pv_sig($c, $fl), $c['pv_temp_beiwert'] ?? 0.38);
+    return wd_pv_rechnen(wd_merker_lesen(wd_datadir() . '/pv.json'), $fl, $c['pv_faktor'] ?? 0.85, $c['pv_wr_max_w'] ?? 0, $jetzt, wd_pv_sig($c, $fl), $c['pv_temp_beiwert'] ?? 0.38);
 }
 
 /** Die eigenen Themen, Thema => retained. EINE Liste fuer Senden, Abraeumen, Oberflaeche, Reiter Test und Selbstpruefung. */

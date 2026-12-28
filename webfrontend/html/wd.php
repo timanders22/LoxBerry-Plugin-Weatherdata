@@ -70,7 +70,7 @@ if (isset($_GET['innen'])) {
         echo "WD;OK=0;ERR=WERT\n";
         exit;
     }
-    if (!wd_json_schreiben(wd_datadir() . '/innen.json', array('c' => round((float) $wd_v, 1), 'ts' => time()))) {
+    if (!wd_merker_schreiben(wd_datadir() . '/innen.json', array('c' => round((float) $wd_v, 1), 'ts' => time()))) {
         header('HTTP/1.1 500 Internal Server Error');
         echo "WD;OK=0;ERR=SCHREIBEN\n";
         exit;
@@ -80,7 +80,7 @@ if (isset($_GET['innen'])) {
 }
 // Abruf: mit Bremse, hoechstens einmal in 5 Minuten
 $wd_f = wd_tmpdir() . '/abruf_letzt';
-if (is_file($wd_f) && time() - (int) @file_get_contents($wd_f) < 300) {
+if (is_file($wd_f) && abs(time() - (int) @file_get_contents($wd_f)) < 300) {
     header('HTTP/1.1 429 Too Many Requests');
     echo "WD;OK=0;ERR=BREMSE\n";
     exit;

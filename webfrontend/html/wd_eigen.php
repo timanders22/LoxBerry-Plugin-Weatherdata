@@ -48,12 +48,12 @@ function wd_lox_annehmen(array $c, $k, $roh, $jetzt, $zustand = null)
     $w = (float) $s;
     if ($k === 'regnet' && $w !== 0.0 && $w !== 1.0) { return array(400, 'ERR=WERT'); }
     $wert = round($w * $f[4], 1);
-    $alt = wd_json_lesen(wd_lox_datei($k));
+    $alt = wd_merker_lesen(wd_lox_datei($k));
     if (!is_array($alt)) { $alt = array('w' => null, 'ts' => 0, 'gleich' => 0, 'gleich_w' => array(), 'echo' => 0); }
     $grund = '';
     if ($k === 'temp') {
-        if ($alt['w'] !== null && $jetzt - (int) $alt['ts'] <= 900 && abs($wert - (float) $alt['w']) > (float) $c['station_sprung_k']) { $grund = 'SPRUNG'; }
-        $pj = wd_json_lesen(wd_datadir() . '/prog.json');
+        if ($alt['w'] !== null && abs($jetzt - (int) $alt['ts']) <= 900 && abs($wert - (float) $alt['w']) > (float) $c['station_sprung_k']) { $grund = 'SPRUNG'; }
+        $pj = wd_merker_lesen(wd_datadir() . '/prog.json');
         if (is_array($pj) && isset($pj['jetzt']['temp_c']) && is_numeric($pj['jetzt']['temp_c']) && abs($wert - (float) $pj['jetzt']['temp_c']) > 20.0) { $grund = 'SPRUNG'; }
     }
     // Gleichtakt: Vergleich mit dem zuletzt veroeffentlichten Wert, solange dieser NICHT von Loxone stammt.
@@ -69,7 +69,7 @@ function wd_lox_annehmen(array $c, $k, $roh, $jetzt, $zustand = null)
             if (empty($alt['echo'])) { wd_log('Loxone: Der Wert ' . $k . ' kommt im Gleichtakt mit dem eigenen Wert zurueck (Rueckkopplung?). Er wird nicht angenommen.'); }
             $alt['echo'] = 1;
         }
-        wd_json_schreiben(wd_lox_datei($k), $alt);
+        wd_merker_schreiben(wd_lox_datei($k), $alt);
         return array(409, 'ERR=ECHO');
     }
     if ($grund !== '') {
@@ -77,7 +77,7 @@ function wd_lox_annehmen(array $c, $k, $roh, $jetzt, $zustand = null)
         return array(422, 'ERR=' . $grund);
     }
     $neu = array('w' => $wert, 'ts' => $jetzt, 'gleich' => 0, 'gleich_w' => array(), 'echo' => 0);
-    if (!wd_json_schreiben(wd_lox_datei($k), $neu)) { return array(500, 'ERR=SCHREIBEN'); }
+    if (!wd_merker_schreiben(wd_lox_datei($k), $neu)) { return array(500, 'ERR=SCHREIBEN'); }
     $m = wd_quelle_lesen('loxone'); $m['ok_ts'] = $jetzt; $m['versuch_ts'] = $jetzt; $m['fehl'] = 0; $m['meldung'] = 'HTTP 200';
     wd_quelle_merken('loxone', $m);
     return array(200, 'OK=1');
@@ -90,7 +90,7 @@ function wd_lox_aktuell(array $c, $jetzt)
     $grenze = max(10, min(180, (int) $c['lox_gueltig_min'])) * 60;
     $o = array();
     foreach (wd_lox_werte() as $k => $f) {
-        $d = wd_json_lesen(wd_lox_datei($k));
+        $d = wd_merker_lesen(wd_lox_datei($k));
         if (!is_array($d) || !isset($d['w']) || !is_numeric($d['w']) || $jetzt - (int) $d['ts'] > $grenze || (int) $d['ts'] > $jetzt + 60) { continue; }
         if ($k === 'hell' && isset($o['strahlung_wm2'])) { continue; }
         $o[$f[0]] = (float) $d['w'];
@@ -105,7 +105,7 @@ function wd_lox_lage(array $c, $jetzt)
 {
     $grenze = max(10, min(180, (int) $c['lox_gueltig_min'])) * 60; $o = array();
     foreach (array_keys(wd_lox_werte()) as $k) {
-        $d = wd_json_lesen(wd_lox_datei($k));
+        $d = wd_merker_lesen(wd_lox_datei($k));
         if (empty($c['lox_ein'])) { $o[$k] = array('aus', null, null); continue; }
         if (!is_array($d)) { $o[$k] = array('leer', null, null); continue; }
         if (!empty($d['echo'])) { $o[$k] = array('echo', null, null); continue; }
@@ -184,15 +184,15 @@ function wd_wu_holen(array $c, $jetzt)
     $w = $code === 200 ? wd_wu_lesen($b, $c['wu_station']) : null;
     $grund = $w === null ? ($code === 200 ? wd_t('QUELLE.INHALT') : 'HTTP ' . $code) : '';
     if ($w !== null) {
-        $alt = wd_json_lesen(wd_datadir() . '/wu.json');
+        $alt = wd_merker_lesen(wd_datadir() . '/wu.json');
         if ($w['ts'] > 0 && $jetzt - $w['ts'] > 1800) { $grund = wd_t('QUELLE.WU_ALT'); }
-        elseif (is_array($alt) && isset($alt['temp_c'], $alt['ts']) && $jetzt - (int) $alt['ts'] <= 1800 && abs((float) $w['temp_c'] - (float) $alt['temp_c']) > (float) $c['station_sprung_k']) { $grund = wd_t('QUELLE.SPRUNG'); }
-        $pj = wd_json_lesen(wd_datadir() . '/prog.json');
+        elseif (is_array($alt) && isset($alt['temp_c'], $alt['ts']) && abs($jetzt - (int) $alt['ts']) <= 1800 && abs((float) $w['temp_c'] - (float) $alt['temp_c']) > (float) $c['station_sprung_k']) { $grund = wd_t('QUELLE.SPRUNG'); }
+        $pj = wd_merker_lesen(wd_datadir() . '/prog.json');
         if ($grund === '' && is_array($pj) && isset($pj['jetzt']['temp_c']) && is_numeric($pj['jetzt']['temp_c']) && abs((float) $w['temp_c'] - (float) $pj['jetzt']['temp_c']) > 20.0) { $grund = wd_t('QUELLE.SPRUNG'); }
     }
     if ($grund === '') {
         if ($w['ts'] <= 0) { $w['ts'] = $jetzt; }
-        wd_json_schreiben(wd_datadir() . '/wu.json', $w);
+        wd_merker_schreiben(wd_datadir() . '/wu.json', $w);
         $m['ok_ts'] = $jetzt; $m['fehl'] = 0; $m['meldung'] = 'HTTP 200';
     } else {
         $m['fehl'] = (int) $m['fehl'] + 1; $m['meldung'] = $grund;
@@ -205,7 +205,7 @@ function wd_wu_holen(array $c, $jetzt)
 function wd_wu_aktuell(array $c, $jetzt)
 {
     if (empty($c['wu_ein'])) { return null; }
-    $w = wd_json_lesen(wd_datadir() . '/wu.json');
+    $w = wd_merker_lesen(wd_datadir() . '/wu.json');
     if (!is_array($w) || !isset($w['ts']) || $jetzt - (int) $w['ts'] > 1800 || !isset($w['temp_c'])) { return null; }
     $m = wd_quelle_lesen('wunderground');
     if ((int) $m['fehl'] > 0 && $m['meldung'] === wd_t('QUELLE.SPRUNG')) { return null; }
